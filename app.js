@@ -110,6 +110,7 @@
       headers: {
         Authorization: `Bearer ${token}`,
         Prefer: 'outlook.body-content-type="html"',
+        ConsistencyLevel: "eventual",
       },
     });
 
@@ -179,8 +180,9 @@
       if (tag === "br" || tag === "hr") return "\n";
 
       const content = Array.from(element.childNodes, extract).join("");
+      if (tag === "li") return `\n- ${content.trim()}`;
       if (tag === "td" || tag === "th") return `${content} `;
-      if (/^(address|article|blockquote|div|footer|h[1-6]|li|main|ol|p|section|table|tr|ul)$/.test(tag)) {
+      if (/^(address|article|blockquote|div|footer|h[1-6]|main|ol|p|section|table|tr|ul)$/.test(tag)) {
         return `\n${content}\n`;
       }
       return content;
@@ -277,6 +279,10 @@
       elements.messageList.append(fragment);
     }
 
+    syncSelectionControls(visibleMessages);
+  }
+
+  function syncSelectionControls(visibleMessages) {
     const visibleIds = new Set(visibleMessages.map((message) => message.id));
     const visibleSelected = visibleMessages.filter((message) => state.selectedIds.has(message.id)).length;
     elements.selectAll.checked = visibleMessages.length > 0 && visibleSelected === visibleMessages.length;
@@ -289,7 +295,7 @@
   }
 
   function updateSelection() {
-    renderMessages();
+    syncSelectionControls(filteredMessages());
   }
 
   function setSignedIn(account) {
@@ -327,10 +333,11 @@
     const params = new URLSearchParams({
       "$top": String(MESSAGE_PAGE_SIZE),
       "$select": "id,subject,from,receivedDateTime,bodyPreview,body",
-      "$orderby": "receivedDateTime desc",
     });
     if (search) {
       params.set("$search", `"${search.replace(/["\\]/g, " ").trim()}"`);
+    } else {
+      params.set("$orderby", "receivedDateTime desc");
     }
     return `${GRAPH_ROOT}/me/mailFolders/${encodeURIComponent(folderId)}/messages?${params}`;
   }
@@ -363,7 +370,6 @@
       showStatus(error.message || "Could not load messages. Please try again.", "error");
     } finally {
       setBusy(false);
-      renderMessages();
     }
   }
 
@@ -394,7 +400,6 @@
       showStatus(error.message || "Could not copy to the clipboard. Check clipboard permissions and try again.", "error");
     } finally {
       setBusy(false);
-      renderMessages();
     }
   }
 
