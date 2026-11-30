@@ -92,7 +92,7 @@
     });
   }
 
-  async function getAccessToken(interactive = false) {
+  async function getAccessToken(interactive = true) {
     if (!state.client || !state.account) {
       throw new Error("Connect your Outlook account to continue.");
     }
@@ -105,7 +105,15 @@
       state.token = result.accessToken;
       return state.token;
     } catch (error) {
-      if (!interactive || !(error instanceof window.msal.InteractionRequiredAuthError)) {
+      const isInteractionError =
+        (window.msal?.InteractionRequiredAuthError &&
+          error instanceof window.msal.InteractionRequiredAuthError) ||
+        error?.name === "InteractionRequiredAuthError" ||
+        /interaction_required|login_required|consent_required|token_expired|no_tokens_found/i.test(
+          String(error?.errorCode || error?.message || "")
+        );
+
+      if (!interactive || !isInteractionError) {
         throw error;
       }
 
