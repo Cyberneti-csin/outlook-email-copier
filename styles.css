@@ -358,7 +358,8 @@ h2 {
 }
 
 .toolbar select {
-  width: min(180px, 26%);
+  flex: 0 1 180px;
+  min-width: 110px;
   height: 37px;
   padding: 0 28px 0 10px;
   border: 1px solid #e1e6ee;
@@ -615,13 +616,20 @@ input[type="checkbox"] {
     padding: 12px;
   }
 
+  .select-label {
+    flex: 0 0 auto;
+  }
+
   .toolbar select {
-    width: calc(100% - 48px);
+    flex: 1 1 150px;
+    width: auto;
+    max-width: 100%;
   }
 
   .search-box {
     order: 1;
-    flex-basis: calc(100% - 83px);
+    flex: 1 1 180px;
+    min-width: 140px;
   }
 
   #refresh-button {
