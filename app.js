@@ -28,6 +28,20 @@
     statusMessage: document.getElementById("status-message"),
   };
 
+  const copyMarkdownButton = (() => {
+    const existing = document.getElementById("copy-markdown-button");
+    if (existing) return existing;
+    if (!elements.copyButton || !elements.copyButton.parentElement) return null;
+    const btn = document.createElement("button");
+    btn.id = "copy-markdown-button";
+    btn.type = "button";
+    btn.className = "button button-quiet";
+    btn.disabled = true;
+    btn.textContent = "Copy as Markdown";
+    elements.copyButton.insertAdjacentElement("afterend", btn);
+    return btn;
+  })();
+
   const state = {
     client: null,
     account: null,
@@ -281,6 +295,97 @@
 
     syncSelectionControls(visibleMessages);
   }
+  function extractMarkdownFromHtml(html) {
+    if (!html) return "";
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(html, "text/html");
+    doc.querySelectorAll("script, style").forEach((node) => node.remove());
+
+    function toMd(node) {
+      if (node.nodeType === Node.TEXT_NODE) {
+        return node.textContent.replace(/\s+/g, " ");
+      }
+      if (node.nodeType !== Node.ELEMENT_NODE) return "";
+
+      const tag = node.tagName.toLowerCase();
+      if (tag === "br") return "  \n";
+      if (tag === "hr") return "\n\n---\n\n";
+
+      const inner = Array.from(node.childNodes, toMd).join("");
+
+      if (tag === "h1") return `\n\n# ${inner.trim()}\n\n`;
+      if (tag === "h2") return `\n\n## ${inner.trim()}\n\n`;
+      if (tag === "h3" || tag === "h4" || tag === "h5" || tag === "h6") {
+        return `\n\n### ${inner.trim()}\n\n`;
+      }
+      if (tag === "strong" || tag === "b") {
+        const clean = inner.trim();
+        return clean ? `**${clean}**` : "";
+      }
+      if (tag === "em" || tag === "i") {
+        const clean = inner.trim();
+        return clean ? `*${clean}*` : "";
+      }
+      if (tag === "code") {
+        const clean = inner.trim();
+        return clean ? `\`${clean}\`` : "";
+      }
+      if (tag === "a") {
+        const href = (node.getAttribute("href") || "").trim();
+        const label = inner.trim() || href;
+        return href && /^https?:\/\//i.test(href) ? `[${label}](${href})` : label;
+      }
+      if (tag === "li") {
+        return `\n- ${inner.trim()}`;
+      }
+      if (/^(ul|ol)$/.test(tag)) {
+        return `\n${inner.trim()}\n\n`;
+      }
+      if (tag === "blockquote") {
+        const lines = inner
+          .trim()
+          .split("\n")
+          .map((line) => (line.trim() ? `> ${line.trim()}` : ">"));
+        return `\n\n${lines.join("\n")}\n\n`;
+      }
+      if (/^(p|div|section|article|main|header|footer|address|tr)$/.test(tag)) {
+        const clean = inner.trim();
+        return clean ? `\n\n${clean}\n\n` : "";
+      }
+      return inner;
+    }
+
+    return toMd(doc.body)
+      .replace(/[ \t]+\n/g, "\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+  }
+
+  function formatMessagesAsMarkdown(messages) {
+    return messages
+      .map((message) => {
+        const subject = (message.subject || "(No subject)").trim();
+        const senderName = message.from?.emailAddress?.name || "";
+        const senderAddress = message.from?.emailAddress?.address || "";
+        const from = senderName && senderAddress
+          ? `${senderName} <${senderAddress}>`
+          : senderName || senderAddress || "Unknown sender";
+        const received = formatDate(message.receivedDateTime);
+        const body = message.body?.contentType === "html"
+          ? extractMarkdownFromHtml(message.body.content)
+          : (message.body?.content || message.bodyPreview || "").trim();
+
+        return [
+          `## ${subject}`,
+          `**From:** ${from}  `,
+          `**Date:** ${received}`,
+          "",
+          body,
+        ].join("\n");
+      })
+      .join("\n\n---\n\n");
+  }
+
 
   function syncSelectionControls(visibleMessages) {
     const visibleIds = new Set(visibleMessages.map((message) => message.id));
@@ -289,6 +394,9 @@
     elements.selectAll.indeterminate = visibleSelected > 0 && visibleSelected < visibleMessages.length;
     elements.selectionCount.textContent = `${state.selectedIds.size} selected`;
     elements.copyButton.disabled = state.selectedIds.size === 0 || state.loading;
+    if (copyMarkdownButton) {
+      copyMarkdownButton.disabled = state.selectedIds.size === 0 || state.loading;
+    }
     elements.listStatus.textContent = state.messages.length
       ? `${state.messages.length} loaded${visibleIds.size !== state.messages.length ? ` · ${visibleIds.size} shown` : ""}`
       : "";
@@ -477,6 +585,28 @@
     elements.searchInput.value = "";
     loadMessages();
   });
+
+  copyMarkdownButton?.addEventListener("click", async () => {
+    const selected = state.messages.filter((message) => state.selectedIds.has(message.id));
+    if (!selected.length) return;
+    setBusy(true);
+    try {
+      const markdown = formatMessagesAsMarkdown(selected);
+      await navigator.clipboard.writeText(markdown);
+      showStatus(
+        `Copied ${selected.length} ${selected.length === 1 ? "email" : "emails"} as Markdown.`,
+        "success"
+      );
+    } catch (error) {
+      showStatus(
+        error.message || "Could not copy Markdown to the clipboard. Check clipboard permissions and try again.",
+        "error"
+      );
+    } finally {
+      setBusy(false);
+    }
+  });
+
   elements.selectAll.addEventListener("change", () => {
     const visibleMessages = filteredMessages();
     visibleMessages.forEach((message) => {
